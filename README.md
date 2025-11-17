@@ -2,6 +2,12 @@
 
 ---
 
+## url 링크
+[내 OCR 서비스 접속하기](https://wldn7601.store/)
+(https://wldn7601.store/)
+
+---
+
 ## 환경
 * 파이썬 3.12 버전으로 가상환경 생성
 * OCR_Space api 이용

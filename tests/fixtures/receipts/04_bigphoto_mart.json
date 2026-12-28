@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-26",
+  "items": [
+    {
+      "name": "바나나",
+      "qty": 1,
+      "price": 4980
+    },
+    {
+      "name": "두부",
+      "qty": 2,
+      "price": 3600
+    },
+    {
+      "name": "라면",
+      "qty": 1,
+      "price": 4500
+    },
+    {
+      "name": "콜라",
+      "qty": 2,
+      "price": 4400
+    },
+    {
+      "name": "휴지",
+      "qty": 1,
+      "price": 12900
+    }
+  ],
+  "total": 30380,
+  "payment": {
+    "card": 30380,
+    "cash": null
+  }
+}

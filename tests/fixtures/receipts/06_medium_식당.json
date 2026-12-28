@@ -1,0 +1,25 @@
+{
+  "date": "2026-06-13",
+  "items": [
+    {
+      "name": "된장찌개",
+      "qty": 1,
+      "price": 8500
+    },
+    {
+      "name": "콜라",
+      "qty": 1,
+      "price": 2000
+    },
+    {
+      "name": "소주",
+      "qty": 1,
+      "price": 5000
+    }
+  ],
+  "total": 15500,
+  "payment": {
+    "card": null,
+    "cash": 15500
+  }
+}

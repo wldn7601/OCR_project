@@ -1,5 +1,7 @@
-from flask import Flask
+from flask import Flask, flash, redirect, request, url_for
 from flask_cors import CORS
+from werkzeug.exceptions import RequestEntityTooLarge
+from services.storage_service import MAX_UPLOAD_BYTES
 from dotenv import load_dotenv
 import os
 from models.models import db, User
@@ -10,9 +12,17 @@ load_dotenv()
 CORS(app)
 
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev_secret")
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///ocr_project.db"
+app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", "sqlite:///ocr_project.db")
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+# 업로드 용량 제한 (파일 + 폼 여유분). 넘으면 Flask 가 413 을 낸다 → 아래 핸들러가 안내 메시지로 바꾼다.
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
 db.init_app(app)
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_too_large(e):
+    flash(f"파일이 너무 큽니다. (최대 {MAX_UPLOAD_BYTES // 1024 // 1024}MB)")
+    return redirect(request.referrer or url_for("auth.index"))
 
 from routes.auth_routes import auth_bp
 from routes.admin_routes import admin_bp

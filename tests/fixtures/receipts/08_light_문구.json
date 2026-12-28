@@ -1,0 +1,25 @@
+{
+  "date": "2026-06-05",
+  "items": [
+    {
+      "name": "A4용지",
+      "qty": 2,
+      "price": 13800
+    },
+    {
+      "name": "볼펜",
+      "qty": 2,
+      "price": 2400
+    },
+    {
+      "name": "포스트잇",
+      "qty": 1,
+      "price": 1800
+    }
+  ],
+  "total": 18000,
+  "payment": {
+    "card": null,
+    "cash": 18000
+  }
+}

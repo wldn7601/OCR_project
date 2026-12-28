@@ -1,0 +1,30 @@
+{
+  "date": "2026-08-14",
+  "items": [
+    {
+      "name": "소금빵",
+      "qty": 1,
+      "price": 3000
+    },
+    {
+      "name": "바게트",
+      "qty": 1,
+      "price": 4000
+    },
+    {
+      "name": "단팥빵",
+      "qty": 1,
+      "price": 2500
+    },
+    {
+      "name": "식빵",
+      "qty": 2,
+      "price": 9000
+    }
+  ],
+  "total": 18500,
+  "payment": {
+    "card": 18500,
+    "cash": null
+  }
+}

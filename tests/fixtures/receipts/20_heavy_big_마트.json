@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-24",
+  "items": [
+    {
+      "name": "우유 1L",
+      "qty": 3,
+      "price": 8550
+    },
+    {
+      "name": "두부",
+      "qty": 1,
+      "price": 1800
+    },
+    {
+      "name": "양파 1.5kg",
+      "qty": 1,
+      "price": 3980
+    }
+  ],
+  "total": 14330,
+  "payment": {
+    "card": null,
+    "cash": 14330
+  }
+}

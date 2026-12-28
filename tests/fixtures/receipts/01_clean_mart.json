@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-28",
+  "items": [
+    {
+      "name": "우유",
+      "qty": 2,
+      "price": 5600
+    },
+    {
+      "name": "식빵",
+      "qty": 1,
+      "price": 3200
+    },
+    {
+      "name": "계란",
+      "qty": 1,
+      "price": 7900
+    },
+    {
+      "name": "사과",
+      "qty": 3,
+      "price": 9000
+    }
+  ],
+  "total": 25700,
+  "payment": {
+    "card": 25700,
+    "cash": null
+  }
+}

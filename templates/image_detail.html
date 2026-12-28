@@ -2,75 +2,123 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>{{ filename }} 결과 보기</title>
+  <title>{{ meta.original_name or filename }} 결과 보기</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/image_detail.css') }}">
 </head>
 <body>
-  <h2>{{ user_id }}님의 {{ filename }} OCR 결과</h2>
+  <h2>{{ result.store if result and result.store else (meta.original_name or filename) }}</h2>
+  <p class="sub">
+    {% if result and result.date %}🗓 {{ result.date }}{% if result.time %} {{ result.time }}{% endif %} · {% endif %}
+    {{ meta.original_name or filename }}
+  </p>
 
-  {% if final_total %}
-    <h3 class="receipt-total">💰 이 영수증의 총 결제 금액: {{ "{:,}".format(final_total) }} 원</h3>
+  {% if meta.status == 'failed' %}
+    <h3 class="receipt-total warn">⚠️ 인식 실패: {{ meta.error or '알 수 없는 오류' }}</h3>
+  {% elif result and result.final_total %}
+    <h3 class="receipt-total">💰 총 결제 금액: {{ "{:,}".format(result.final_total) }} 원
+      {% if result.total_source %}<span class="badge">{{ result.total_source }}</span>{% endif %}
+    </h3>
   {% else %}
     <h3 class="receipt-total warn">💰 총 결제 금액을 인식하지 못했습니다.</h3>
   {% endif %}
 
+  {% if result and result.checks %}
+  <div class="checks">
+    {% set labels = {'items_sum_matches_total': '품목 합계 = 총액', 'payment_matches_total': '결제 금액 = 총액', 'change_matches': '받은금액 − 거스름돈 = 총액'} %}
+    {% for key, ok in result.checks.items() %}
+      <span class="check {{ 'ok' if ok else 'ng' }}">{{ '✅' if ok else '⚠️' }} {{ labels.get(key, key) }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if items %}
+  <div class="section">
+    <h3>🧾 품목</h3>
+    <table class="items-table">
+      <thead><tr><th>품명</th><th>단가</th><th>수량</th><th>금액</th></tr></thead>
+      <tbody>
+        {% for i in items %}
+        <tr>
+          <td>{{ i.name }}</td>
+          <td>{{ "{:,}".format(i.unit_price) if i.unit_price else '-' }}</td>
+          <td>{{ i.qty }}{% if i.qty_inferred %} <span class="hint" title="OCR이 수량을 읽지 못해 1로 추정했습니다">(추정)</span>{% endif %}</td>
+          <td>{{ "{:,}".format(i.price) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if result and result.payment %}
+      <tfoot>
+        {% if result.payment.card %}<tr><td colspan="3">신용카드</td><td>{{ "{:,}".format(result.payment.card) }}</td></tr>{% endif %}
+        {% if result.payment.cash %}<tr><td colspan="3">현금</td><td>{{ "{:,}".format(result.payment.cash) }}</td></tr>{% endif %}
+        {% if result.vat %}<tr><td colspan="3">부가세</td><td>{{ "{:,}".format(result.vat) }}</td></tr>{% endif %}
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% endif %}
 
   <div class="image-column">
     <div class="image-block">
       <h4>📷 원본 이미지</h4>
-
       <img id="originalImage"
           src="{{ url_for('user.serve_user_image', user_id=user_id, category='original', filename=filename) }}"
           class="preview-img" alt="원본 이미지">
     </div>
 
     <div class="image-block">
-      <h4>🧹 전처리 이미지</h4>      
-
+      <h4>🧹 전처리 이미지</h4>
+      {% if preprocess %}
+      <p class="sub">
+        기울기 {{ preprocess.skew_angle }}°{% if not preprocess.rotated %}(보정 안 함){% endif %}
+        · 노이즈 σ {{ preprocess.noise_sigma }}
+        {% if preprocess.original_size and preprocess.output_size %}
+        · {{ preprocess.original_size[0] }}×{{ preprocess.original_size[1] }} → {{ preprocess.output_size[0] }}×{{ preprocess.output_size[1] }}
+        {% endif %}
+        {% if preprocess.upscale and preprocess.upscale > 1 %}(글자 확대 ×{{ preprocess.upscale }}){% endif %}
+      </p>
+      {% endif %}
       <img id="processedImage"
           src="{{ url_for('user.serve_user_image', user_id=user_id, category='preprocessed', filename=filename) }}"
           class="preview-img" alt="전처리 이미지">
     </div>
 
-    <!-- <div class="image-block">
-      <h4>🧠 OCR 인식 결과 시각화</h4>
-
-      <img
-        src="{{ url_for('user.serve_user_image', user_id=user_id, category='visualization', filename=filename) }}"
-        class="preview-img" alt="시각화 이미지">
-    </div> -->
     <div class="image-block">
       <h4>🧠 OCR 인식 결과 시각화</h4>
-      <canvas
-        id="ocrCanvas"
-        class="preview-canvas"
-        data-image-src="{{ url_for('user.serve_user_image', user_id=user_id, category='original', filename=filename) }}">
-      </canvas>
+      {% if lines %}
+      <p class="legend">
+        <span style="color:#16a34a">■ 품목</span>
+        <span style="color:#dc2626">■ 총액</span>
+        <span style="color:#2563eb">■ 결제</span>
+        <span style="color:#d97706">■ 부가세/거스름돈</span>
+        <span style="color:#9ca3af">■ 기타</span>
+      </p>
+      <canvas id="ocrCanvas" class="ocr-canvas"
+        data-image-src="{{ url_for('user.serve_user_image', user_id=user_id, category='preprocessed', filename=filename) }}"></canvas>
+      <script id="ocrLines" type="application/json">{{ lines | tojson }}</script>
+      {% else %}
+      <p class="warn">이 영수증은 이전 버전으로 처리되어 위치 정보가 없습니다. 다시 업로드하면 시각화가 표시됩니다.</p>
+      {% endif %}
     </div>
   </div>
 
-
+  {% if ocr_text %}
   <div class="section">
-    <h3>📄 all.json (전체 OCR 결과 정규화 적용)</h3>
-    {% if all_json_str %}
-      <pre class="json-box">{{ all_json_str }}</pre>
-    {% else %}
-      <p class="warn">⚠️ all.json 파일이 없습니다.</p>
-    {% endif %}
+    <h3>📄 OCR 원문</h3>
+    <pre class="json-box">{{ ocr_text }}</pre>
   </div>
+  {% endif %}
 
   <div class="section">
-    <h3>💰 result.json (금액 파싱 결과)</h3>
+    <h3>💰 result.json (파싱 결과)</h3>
     {% if result_json_str %}
       <pre class="json-box">{{ result_json_str }}</pre>
     {% else %}
-      <p class="warn">⚠️ result.json 파일이 없습니다.</p>
+      <p class="warn">⚠️ 파싱 결과가 없습니다.</p>
     {% endif %}
   </div>
 
   <a href="{{ url_for('user.user_page', user_id=user_id) }}" class="back-btn">← 목록으로 돌아가기</a>
 
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
   <script src="{{ url_for('static', filename='js/image_detail.js') }}"></script>
 </body>
 </html>

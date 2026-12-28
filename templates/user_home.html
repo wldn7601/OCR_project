@@ -43,46 +43,45 @@
       {% endif %}
     {% endwith %}
 
-    {% if image_info_list %}
+    {% if receipts %}
     <h3 class="total-spent">
-      💰 총 지출 금액: 
-      <span>
-        {% if total_spent %}
-          {{ "{:,}".format(total_spent) }} 원
-        {% else %}
-          0 원
-        {% endif %}
-      </span>
+      💰 총 지출 금액:
+      <span>{{ "{:,}".format(total_spent) }} 원</span>
     </h3>
-    
+
     <table class="image-table">
       <thead>
         <tr>
-          <th>이미지</th>
+          <th>영수증</th>
           <th>미리보기</th>
           <th>총액</th>
           <th>삭제</th>
         </tr>
       </thead>
       <tbody>
-        {% for img in image_info_list %}
-        <tr id="row-{{ img.name }}">
-          <td>{{ img.name }}</td>
+        {% for r in receipts %}
+        <tr id="row-{{ r.filename }}">
           <td>
-            <a href="{{ url_for('user.image_detail', user_id=user_id, filename=img.name) }}">
-              <img src="{{ url_for('user.serve_user_image', user_id=user_id, category='original', filename=img.name) }}"
-                  alt="{{ img.name }}" width="150" height="150" style="object-fit: contain;">
-            </a>
-          </td>
-          <td>
-            {% if img.total %}
-              {{ "{:,}".format(img.total) }} 원
-            {% else %}
-              -
+            <div class="receipt-name">{{ r.store or r.display_name }}</div>
+            <div class="receipt-sub">
+              {% if r.date %}🗓 {{ r.date }}{% else %}업로드 {{ r.uploaded_at[:10] }}{% endif %}
+              {% if r.store %} · {{ r.display_name }}{% endif %}
+            </div>
+            {% if r.status == 'failed' %}
+              <div class="receipt-error">⚠️ 인식 실패{% if r.error %}: {{ r.error }}{% endif %}</div>
             {% endif %}
           </td>
           <td>
-            <button class="delete-btn" data-filename="{{ img.name }}">삭제</button>
+            <a href="{{ url_for('user.image_detail', user_id=user_id, filename=r.filename) }}">
+              <img src="{{ url_for('user.serve_user_image', user_id=user_id, category='original', filename=r.filename) }}"
+                  alt="{{ r.display_name }}" width="150" height="150" style="object-fit: contain;" loading="lazy">
+            </a>
+          </td>
+          <td class="amount" data-amount="{{ r.total or 0 }}">
+            {% if r.total %}{{ "{:,}".format(r.total) }} 원{% else %}-{% endif %}
+          </td>
+          <td>
+            <button class="delete-btn" data-filename="{{ r.filename }}" data-name="{{ r.display_name }}">삭제</button>
           </td>
         </tr>
         {% endfor %}
@@ -94,7 +93,7 @@
   {% endif %}
 
 
-    <a href="/" class="logout-btn">로그아웃</a>
+    <a href="{{ url_for('auth.logout') }}" class="logout-btn">로그아웃</a>
   </div>
 
   <script src="{{ url_for('static', filename='js/user.js') }}"></script>

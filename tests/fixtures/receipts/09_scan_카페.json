@@ -1,0 +1,20 @@
+{
+  "date": "2026-02-19",
+  "items": [
+    {
+      "name": "Earl Grey Tea",
+      "qty": 1,
+      "price": 4800
+    },
+    {
+      "name": "아메리카노",
+      "qty": 1,
+      "price": 4500
+    }
+  ],
+  "total": 9300,
+  "payment": {
+    "card": null,
+    "cash": 9300
+  }
+}

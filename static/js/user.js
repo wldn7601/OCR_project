@@ -15,10 +15,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".delete-btn").forEach(btn => {
     btn.addEventListener("click", async () => {
       const filename = btn.dataset.filename;
-      if (!confirm(`${filename} 파일을 삭제하시겠습니까?`)) return;
+      const displayName = btn.dataset.name || filename;
+      if (!confirm(`${displayName} 영수증을 삭제하시겠습니까?`)) return;
 
       try {
-        const res = await fetch(`${window.location.pathname}/delete/${filename}`, {
+        const res = await fetch(`${window.location.pathname}/delete/${encodeURIComponent(filename)}`, {
           method: "POST",
         });
         const data = await res.json();
@@ -46,9 +47,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // 테이블 내 남은 총액을 모두 합산
     let newTotal = 0;
-    document.querySelectorAll(".image-table tbody tr td:nth-child(3)").forEach(td => {
-      const text = td.textContent.replace(/[^\d]/g, ""); // 숫자만 추출
-      if (text) newTotal += parseInt(text);
+    document.querySelectorAll(".image-table tbody td.amount").forEach(td => {
+      newTotal += parseInt(td.dataset.amount || "0", 10);
     });
 
     totalElement.textContent = `${newTotal.toLocaleString()} 원`;

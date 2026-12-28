@@ -46,21 +46,24 @@ admin 사용자로 로그인 라우팅
 ### services
 다른 파일에서 쓰는 서비스 정의
 
-* file_service
-업로드한 이미지가 허용된 확장자인지 판단
-업로드한 이미지를 폴더에 저장
-
-* ocrpace_service
-ocr_sapce api 이용
-추출한 텍스트를 json으로 변환
-api 키는 .env에 저장
-
-* parse_receipt_service
-OCR에서 추출한 텍스트 정규화
-OCR에서 추출한 텍스트에서 지출 금액 파싱
+* storage_service
+업로드 검증 (확장자 + 실제 이미지 디코딩, 최대 15MB)
+영수증마다 고유 ID(`업로드시각_랜덤`)로 저장 → 한글 파일명·같은 이름 덮어쓰기 문제 없음
+원래 파일명, 처리 상태, 실패 사유는 `meta.json`에 기록
 
 * preprocess_service
-업로드한 이미지 전처리
+크기 정규화 → 노이즈 제거(NLM) → 조명 보정 → 기울기 보정(투영 프로파일) → 대비 정리 → 작은 글자 확대
+
+* ocrspace_service
+OCR.space api 이용 (api 키는 .env에 저장)
+무료 플랜 1MB 한도에 맞춰 자동 압축, 단어별 좌표 수집, 오류 메시지 반환
+
+* parse_receipt_service
+단어 좌표로 줄 재구성 → 품목 / 총액 / 결제수단 / 부가세 / 거스름돈 / 날짜 추출
+품목 합계·결제 금액·거스름돈으로 교차 검증
+
+* receipt_pipeline
+전처리 → OCR → 파싱을 한 번에 실행 (웹과 평가 스크립트가 같은 코드를 사용)
 
 ### static
 template에서 적용할 css, js 정의
@@ -117,4 +120,19 @@ flask에서 렌더링할 html 저으이
 * 해당 사용자가 어떤 이미지를 올렸는지 확인
 * 해당 사용자가 영수증에서 얼마나 지불했는지 확인
 
+---
 
+## 테스트 / 평가
+
+```bash
+pip install -r requirements-dev.txt
+
+# 단위 테스트 (OCR API 호출 없음)
+python -m pytest -q tests
+
+# 평가용 합성 영수증 생성 (정답 JSON 포함)
+python tools/make_test_receipts.py --font-dir /mnt/c/Windows/Fonts
+
+# 실제 OCR로 정확도 측정 (영수증 1장당 API 1회)
+python tools/evaluate.py
+```

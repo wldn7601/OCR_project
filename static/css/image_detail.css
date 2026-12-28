@@ -90,3 +90,18 @@ h2, .receipt-total {
 .back-btn:hover {
   background: #666;
 }
+
+/* ================= 개선: 요약/검증/품목표 ================= */
+.sub { text-align: center; color: #666; margin: 4px 0; font-size: 0.95rem; }
+.badge { font-size: 0.8rem; background: #eef2ff; color: #4338ca; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
+.checks { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.check { font-size: 0.9rem; padding: 4px 10px; border-radius: 8px; }
+.check.ok { background: #ecfdf5; color: #047857; }
+.check.ng { background: #fff7ed; color: #b45309; }
+.items-table { margin: 0 auto; border-collapse: collapse; min-width: 360px; background: white; }
+.items-table th, .items-table td { border-bottom: 1px solid #eee; padding: 8px 14px; }
+.items-table td:not(:first-child), .items-table th:not(:first-child) { text-align: right; }
+.items-table tfoot td { color: #555; font-size: 0.9rem; }
+.hint { color: #b45309; font-size: 0.8rem; cursor: help; }
+.legend { text-align: center; font-size: 0.9rem; }
+.legend span { margin: 0 6px; }

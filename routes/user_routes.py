@@ -1,197 +1,123 @@
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash, send_from_directory, abort, jsonify, send_file
-from werkzeug.utils import secure_filename
-from pathlib import Path
 import json
-import shutil
-from services.preprocess_service import preprocess_image
-from services.ocrspace_service import ocr_space_api_json
-from services.parse_receipt_service import extract_amounts, normalize_text
+from functools import wraps
 
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+
+from services import storage_service as storage
+from services.receipt_pipeline import process_receipt
 
 user_bp = Blueprint("user", __name__)
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-IMAGES_DIR = BASE_DIR / "images"
-RESULTS_DIR = BASE_DIR / "results"
-
-
-def allowed_filename(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+def owner_required(view):
+    """로그인한 본인(또는 admin)만 접근. 개선 전에는 상세/이미지 URL 을 알면 누구나 볼 수 있었다."""
+    @wraps(view)
+    def wrapper(user_id, *args, **kwargs):
+        current = session.get("user_id")
+        if current is None:
+            if request.endpoint == "user.delete_image":
+                return jsonify({"success": False, "message": "로그인이 필요합니다."}), 401
+            flash("로그인이 필요합니다.")
+            return redirect(url_for("auth.index"))
+        if current != user_id and current != "admin":
+            abort(403)
+        return view(user_id, *args, **kwargs)
+    return wrapper
 
 
 @user_bp.route("/<user_id>", methods=["GET", "POST"])
+@owner_required
 def user_page(user_id):
-    # 관리자(admin)는 모든 유저 페이지 접근 허용
-    if session["user_id"] != user_id and session["user_id"] != "admin":
-        flash("접근 권한이 없습니다.")
-        return redirect(url_for("auth.index"))
-
-    # ✅ 디렉토리 구성 (분리형)
-    base_dir = IMAGES_DIR / user_id
-    original_dir = base_dir / "original"
-    pre_dir = base_dir / "preprocessed"
-    result_root = RESULTS_DIR / user_id
-
-    for d in [original_dir, pre_dir, result_root]:
-        d.mkdir(parents=True, exist_ok=True)
-
-    # ===============================
-    # 업로드 POST 처리
-    # ===============================
     if request.method == "POST":
-        file = request.files.get("file")
-        if not file or file.filename == "":
-            flash("파일을 선택해주세요.")
-            return redirect(url_for("user.user_page", user_id=user_id))
+        return _handle_upload(user_id)
 
-        filename = secure_filename(file.filename)
+    receipts = storage.list_receipts(user_id)
+    total_spent = sum(r["total"] for r in receipts if r["total"])
+    return render_template("user_home.html", user_id=user_id, receipts=receipts, total_spent=total_spent)
 
-        # ✅ 1. 원본 이미지 저장
-        original_path = original_dir / filename
-        file.save(original_path)
 
-        # ✅ 2. 전처리 후 저장
-        preprocessed_path = pre_dir / filename
-        pre_result = preprocess_image(original_path)
-        pre_result.rename(preprocessed_path)
-
-        # ✅ 3. OCR.space 적용
-        ocr_result = ocr_space_api_json(preprocessed_path)
-        ocr_text = normalize_text(ocr_result.get("raw_text", ""))
-        ocr_result["raw_text"] = ocr_text
-
-        # ✅ JSON 전체 구조 정규화
-        def normalize_json(obj):
-            if isinstance(obj, dict):
-                return {k: normalize_json(v) for k, v in obj.items()}
-            elif isinstance(obj, list):
-                return [normalize_json(v) for v in obj]
-            elif isinstance(obj, str):
-                return normalize_text(obj)
-            else:
-                return obj
-
-        ocr_result = normalize_json(ocr_result)
-
-        # ✅ 4. 결과 폴더 생성
-        image_stem = Path(filename).stem
-        result_folder = result_root / image_stem
-        result_folder.mkdir(parents=True, exist_ok=True)
-
-        # ✅ 5. OCR 결과 저장
-        with open(result_folder / "ocr_text.txt", "w", encoding="utf-8") as f:
-            f.write(ocr_text.strip())
-
-        with open(result_folder / "all.json", "w", encoding="utf-8") as f:
-            json.dump(ocr_result, f, ensure_ascii=False, indent=2)
-
-        # ✅ 6. 금액 파싱
-        parsed_data = extract_amounts(ocr_text)
-        with open(result_folder / "result.json", "w", encoding="utf-8") as f:
-            json.dump(parsed_data, f, ensure_ascii=False, indent=2)
-
-        flash(f"{filename} OCR 완료 — 결과 저장 및 시각화 생성 완료.")
+def _handle_upload(user_id):
+    file = request.files.get("file")
+    try:
+        data, ext = storage.validate_upload(file)
+    except storage.UploadError as e:
+        flash(str(e))
         return redirect(url_for("user.user_page", user_id=user_id))
 
-    # ===============================
-    # GET — 유저 이미지 목록
-    # ===============================
-    image_info_list = []
-    total_spent = 0
+    paths = storage.save_original(user_id, data, ext, file.filename)
+    try:
+        out = process_receipt(paths["original"], paths["preprocessed"])
+    except Exception as e:                     # 전처리 단계의 예상치 못한 오류도 기록만 하고 화면은 유지
+        storage.mark_failed(paths, f"처리 중 오류: {e.__class__.__name__}")
+        flash(f"{file.filename}: 처리 중 오류가 발생했습니다.")
+        return redirect(url_for("user.user_page", user_id=user_id))
 
-    for img_path in sorted(original_dir.glob("*")):
-        if img_path.suffix.lower() in [".png", ".jpg", ".jpeg"]:
-            image_stem = img_path.stem
-            result_json = result_root / image_stem / "result.json"
-            total_amount = None
-            if result_json.exists():
-                try:
-                    with open(result_json, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                        total_amount = data.get("final_total")
-                        if isinstance(total_amount, (int, float)):
-                            total_spent += total_amount
-                except Exception:
-                    pass
-            image_info_list.append({
-                "name": img_path.name,
-                "total": total_amount
-            })
-
-    return render_template(
-        "user_home.html",
-        user_id=user_id,
-        image_info_list=image_info_list,
-        total_spent=total_spent
-    )
-
-
+    storage.save_results(paths, out)
+    if not out["ocr"]["ok"]:
+        flash(f"{file.filename}: 인식 실패 — {out['ocr']['error']}")
+    else:
+        r = out["result"]
+        total = f"{r['total']:,}원" if r["total"] else "총액 미인식"
+        flash(f"{file.filename}: OCR 완료 — {total}, 품목 {len(r['items'])}개")
+    return redirect(url_for("user.user_page", user_id=user_id))
 
 
 @user_bp.route("/<user_id>/<filename>")
+@owner_required
 def image_detail(user_id, filename):
-    image_path = IMAGES_DIR / user_id / filename
-    result_folder = RESULTS_DIR / user_id / Path(filename).stem
-    all_json_path = result_folder / "all.json"
-    result_json_path = result_folder / "result.json"
+    try:
+        rdir = storage.result_dir(user_id, filename)
+    except FileNotFoundError:
+        abort(404)
+    if storage.find_image(user_id, "original", filename) is None:
+        abort(404)
 
-    all_json_str = None
-    result_json_str = None
-    final_total = None
+    meta = storage.read_json(rdir / "meta.json") or {}
+    all_json = storage.read_json(rdir / "all.json")
+    result = storage.read_json(rdir / "result.json")
 
-    # all.json
-    if all_json_path.exists():
-        with open(all_json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            all_json_str = json.dumps(data, ensure_ascii=False, indent=2)
+    # 개선 전 형식(details 딕셔너리)도 표시할 수 있게 변환
+    items = []
+    if result:
+        if "items" in result:
+            items = result["items"]
+        else:
+            items = [{"name": k, "qty": v.get("qty"), "price": v.get("price")} for k, v in result.get("details", {}).items()]
 
-    # result.json
-    if result_json_path.exists():
-        with open(result_json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            result_json_str = json.dumps(data, ensure_ascii=False, indent=2)
-            final_total = data.get("final_total")
-
+    result_view = {k: v for k, v in (result or {}).items() if k not in ("lines", "raw_text")}
     return render_template(
         "image_detail.html",
         user_id=user_id,
         filename=filename,
-        all_json_str=all_json_str,
-        result_json_str=result_json_str,
-        final_total=final_total
+        meta=meta,
+        result=result,
+        items=items,
+        lines=(result or {}).get("lines") or [],
+        preprocess=(all_json or {}).get("preprocess"),
+        ocr_text=((all_json or {}).get("ocr") or {}).get("text") or (result or {}).get("raw_text"),
+        result_json_str=json.dumps(result_view, ensure_ascii=False, indent=2) if result else None,
     )
 
+
 @user_bp.route("/<user_id>/delete/<filename>", methods=["POST"])
+@owner_required
 def delete_image(user_id, filename):
-    """특정 이미지 및 관련 데이터 삭제"""
-    if "user_id" not in session or session["user_id"] != user_id:
-        return jsonify({"success": False, "message": "로그인이 필요합니다."}), 403
+    try:
+        deleted = storage.delete_receipt(user_id, filename)
+    except FileNotFoundError:
+        deleted = []
+    if not deleted:
+        return jsonify({"success": False, "message": "이미 삭제되었거나 존재하지 않는 영수증입니다."}), 404
+    return jsonify({"success": True, "message": "삭제되었습니다."})
 
-    base_dir = IMAGES_DIR / user_id
-    original_path = base_dir / "original" / filename
-    preprocessed_path = base_dir / "preprocessed" / filename
-    result_folder = RESULTS_DIR / user_id / Path(filename).stem
-
-    deleted = []
-    for path in [original_path, preprocessed_path]:
-        if path.exists():
-            path.unlink()
-            deleted.append(str(path))
-
-    if result_folder.exists():
-        shutil.rmtree(result_folder)
-        deleted.append(str(result_folder))
-
-    print(f"[INFO] Deleted files/folders for {filename}: {deleted}")
-    return jsonify({"success": True, "message": f"{filename} 삭제 완료."})
 
 @user_bp.route("/<user_id>/<category>/<filename>")
+@owner_required
 def serve_user_image(user_id, category, filename):
-    if category not in ("original", "preprocessed"):
-        abort(404)
-    path = IMAGES_DIR / user_id / category / filename
-    if not path.exists():
+    try:
+        path = storage.find_image(user_id, category, filename)
+    except FileNotFoundError:
+        path = None
+    if path is None:
         abort(404)
     return send_file(path)

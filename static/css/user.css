@@ -255,3 +255,7 @@ form button:hover {
   background-color: #217dbb;
 }
 /*  */
+/* ================= 개선: 영수증 목록 ================= */
+.receipt-name { font-weight: 600; }
+.receipt-sub { color: #777; font-size: 0.85rem; margin-top: 2px; }
+.receipt-error { color: #b91c1c; font-size: 0.85rem; margin-top: 4px; }

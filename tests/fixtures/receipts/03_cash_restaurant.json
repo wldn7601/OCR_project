@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-27",
+  "items": [
+    {
+      "name": "김치찌개",
+      "qty": 2,
+      "price": 16000
+    },
+    {
+      "name": "공기밥",
+      "qty": 2,
+      "price": 2000
+    },
+    {
+      "name": "계란말이",
+      "qty": 1,
+      "price": 9000
+    },
+    {
+      "name": "Coca Cola",
+      "qty": 1,
+      "price": 2000
+    }
+  ],
+  "total": 29000,
+  "payment": {
+    "card": null,
+    "cash": 29000
+  }
+}

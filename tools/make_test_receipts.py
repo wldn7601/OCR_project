@@ -2,12 +2,13 @@
 평가용 합성 영수증 생성기.
 
 각 영수증은 이미지(.jpg)와 정답(.json)을 함께 만든다.
-  python tools/make_test_receipts.py [--font-dir /mnt/c/Windows/Fonts]
+  python tools/make_test_receipts.py [--font-dir /mnt/c/Windows/Fonts] [--count 20]
 
 필요 패키지: pillow, numpy (requirements-dev.txt)
 """
 import argparse
 import json
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +68,83 @@ RECEIPTS = {
                     "ink": (60, 58, 55), "quality": 92, "canvas": (3024, 4032), "scale": 3.6},
     },
 }
+
+
+# ─────────────────────────────────────────────
+# 랜덤 영수증 (시드 고정 → 매번 같은 영수증이 만들어진다)
+# ─────────────────────────────────────────────
+STORES = [("편의점", "GS25 역삼점"), ("편의점", "CU 신촌점"), ("마트", "동네마트 합정점"), ("카페", "커피나무 판교점"),
+          ("식당", "한솥밥집"), ("식당", "김밥천국 강남점"), ("베이커리", "빵굽는집 망원점"), ("마트", "싱싱청과"),
+          ("카페", "Blue Bean Coffee"), ("식당", "고향순대국"), ("약국", "건강약국"), ("문구", "모닝문구 홍대점")]
+ITEMS = {
+    "편의점": [("삼각김밥", 1500), ("컵라면", 1300), ("바나나우유", 1700), ("생수 500ml", 900), ("초코바", 1200),
+              ("에너지드링크", 2200), ("도시락", 4900), ("아이스커피", 2000)],
+    "마트": [("양파 1.5kg", 3980), ("돼지고기 앞다리", 8900), ("두부", 1800), ("대파", 2490), ("계란 30구", 7980),
+            ("우유 1L", 2850), ("식용유", 6500), ("휴지 30롤", 15900), ("사과", 1500), ("귤 1박스", 12900)],
+    "카페": [("아메리카노", 4500), ("카페라떼", 5000), ("바닐라라떼", 5500), ("Cold Brew", 5300), ("치즈케이크", 6500),
+            ("마들렌", 2800), ("Earl Grey Tea", 4800)],
+    "식당": [("김치찌개", 9000), ("된장찌개", 8500), ("제육볶음", 10000), ("공기밥", 1000), ("계란말이", 7000),
+            ("순대국밥", 9500), ("콜라", 2000), ("소주", 5000)],
+    "베이커리": [("소금빵", 3000), ("크루아상", 3800), ("식빵", 4500), ("단팥빵", 2500), ("바게트", 4000)],
+    "약국": [("타이레놀", 3500), ("밴드", 2000), ("비타민C", 15000), ("마스크 5매", 3000)],
+    "문구": [("볼펜", 1200), ("노트", 2500), ("A4용지", 6900), ("형광펜 세트", 4500), ("포스트잇", 1800)],
+}
+DEGRADE_LEVELS = {   # 사진 품질 단계
+    "scan":   None,
+    "light":  dict(rotate=(-1.5, 1.5), blur=(0.3, 0.7), shadow=(0.8, 0.95), noise=(2, 6), quality=(85, 92)),
+    "medium": dict(rotate=(-3.5, 3.5), blur=(0.6, 1.0), shadow=(0.6, 0.8), noise=(6, 11), quality=(75, 88)),
+    "heavy":  dict(rotate=(-6, 6), blur=(0.9, 1.3), shadow=(0.45, 0.6), noise=(10, 16), quality=(65, 78)),
+}
+
+
+def random_specs(count: int, seed: int = 2026, start: int = 5) -> dict:
+    rng = np.random.default_rng(seed)
+    levels = ["scan", "light", "light", "medium", "medium", "medium", "heavy", "heavy"]
+    specs = {}
+    for k in range(count):
+        kind, store = STORES[rng.integers(len(STORES))]
+        pool = ITEMS[kind]
+        n = int(rng.integers(2, min(8, len(pool)) + 1))
+        picks = rng.choice(len(pool), size=n, replace=False)
+        items = [(pool[i][0], int(rng.choice([1, 1, 1, 2, 2, 3])), pool[i][1]) for i in picks]
+        cols = int(rng.choice([3, 4]))
+        cash = rng.random() < 0.35
+        month, day = int(rng.integers(1, 13)), int(rng.integers(1, 29))
+        hh, mm = int(rng.integers(8, 23)), int(rng.integers(0, 60))
+        date = f"2026-{month:02d}-{day:02d}"
+
+        footer = []
+        if rng.random() < 0.5:
+            footer += [("과세물품가액", "SUPPLY"), ("부가세", "VAT")]
+        footer.append((str(rng.choice(["합계", "합계금액", "결제금액"])), "TOTAL"))
+        if cash:
+            total = sum(q * u for _, q, u in items)
+            tendered = int(np.ceil((total + 1) / 10000) * 10000)
+            footer += [("받은금액", tendered), ("거스름돈", "CHANGE")]
+        else:
+            footer.append(("신용카드", "TOTAL"))
+
+        level = levels[int(rng.integers(len(levels)))]
+        big = level != "scan" and rng.random() < 0.25          # 일부는 휴대폰 원본 해상도 사진
+        d = None
+        if DEGRADE_LEVELS[level]:
+            r = {key: float(rng.uniform(*v)) for key, v in DEGRADE_LEVELS[level].items()}
+            shade = int(rng.integers(225, 246))
+            d = {"rotate": round(r["rotate"], 1), "blur": r["blur"] * (2 if big else 1), "shadow": r["shadow"],
+                 "noise": r["noise"], "quality": int(r["quality"]),
+                 "paper": (shade + 8, shade + 4, shade - 12), "ink": (int(rng.integers(30, 90)),) * 3}
+            if big:
+                d.update({"canvas": (3024, 4032), "scale": 3.6})
+
+        name = f"{start + k:02d}_{level}{'_big' if big else ''}_{kind}"
+        specs[name] = {
+            "header": [store, f"사업자 2{rng.integers(10, 99)}-{rng.integers(10, 99)}-{rng.integers(10000, 99999)}",
+                       f"{date} {hh:02d}:{mm:02d}"],
+            "cols": cols, "items": items, "footer": footer,
+            "payment": {"card": None, "cash": "TOTAL"} if cash else {"card": "TOTAL", "cash": None},
+            "date": date, "degrade": d,
+        }
+    return specs
 
 
 def build_truth(spec):
@@ -146,7 +224,7 @@ def render(name, spec, font_dir: Path):
         lo = d["shadow"]
         shade = np.minimum(lo + (1 - lo) * np.clip((xx / w) * 0.6 + (yy / h) * 0.6, 0, 1), 1.0)
         a = a * shade[..., None]
-        a += np.random.default_rng(hash(name) % 2**32).normal(0, d["noise"], a.shape)
+        a += np.random.default_rng(zlib.crc32(name.encode())).normal(0, d["noise"], a.shape)
         im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -165,6 +243,8 @@ def render(name, spec, font_dir: Path):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--font-dir", default="/mnt/c/Windows/Fonts", help="malgun.ttf / malgunbd.ttf 위치")
+    ap.add_argument("--count", type=int, default=20, help="만들 영수증 수 (앞의 4장은 고정, 나머지는 시드 고정 랜덤)")
     args = ap.parse_args()
-    for n, spec in RECEIPTS.items():
+    ap_specs = {**RECEIPTS, **random_specs(args.count - len(RECEIPTS))}
+    for n, spec in ap_specs.items():
         render(n, spec, Path(args.font_dir))

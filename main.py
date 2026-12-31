@@ -4,6 +4,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from services.storage_service import MAX_UPLOAD_BYTES
 from dotenv import load_dotenv
 import os
+import secrets
 from models.models import db, User
 
 
@@ -11,7 +12,13 @@ app = Flask(__name__, template_folder="templates", static_folder="static")
 load_dotenv()
 CORS(app)
 
-app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev_secret")
+# SECRET_KEY 는 세션 쿠키 서명 키. 코드에 고정값을 두면 누구나 쿠키를 위조해 admin 으로 로그인할 수 있다.
+# 설정이 없으면 실행할 때마다 무작위 키를 만든다 (재시작하면 로그인이 풀린다 → 운영에서는 .env 에 꼭 설정).
+_secret = os.getenv("SECRET_KEY")
+if not _secret:
+    _secret = secrets.token_hex(32)
+    print("[WARN] SECRET_KEY 가 없어 임시 키를 생성했습니다. 서버를 재시작하면 로그인이 풀립니다.")
+app.config["SECRET_KEY"] = _secret
 app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", "sqlite:///ocr_project.db")
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 # 업로드 용량 제한 (파일 + 폼 여유분). 넘으면 Flask 가 413 을 낸다 → 아래 핸들러가 안내 메시지로 바꾼다.
@@ -34,14 +41,38 @@ app.register_blueprint(admin_bp)
 app.register_blueprint(user_bp)
 app.register_blueprint(health_bp)
 
-with app.app_context():
-    db.create_all()
-    if not User.query.filter_by(user_id="admin").first():
-        admin = User(user_id="admin", email="admin@example.com")
-        admin.set_password("admin")
+def ensure_admin():
+    """
+    관리자 계정을 환경변수로 관리한다. (코드/README 에 비밀번호를 두지 않는다)
+      ADMIN_PASSWORD 있음 → admin 계정이 없으면 만들고, 있으면 비밀번호를 이 값으로 맞춘다 (비밀번호 변경 방법)
+      ADMIN_PASSWORD 없음 → admin 계정을 만들지 않는다
+    """
+    password = os.getenv("ADMIN_PASSWORD")
+    admin = db.session.get(User, "admin")
+    if not password:
+        if admin is None:
+            print("[INFO] ADMIN_PASSWORD 가 없어 관리자 계정을 만들지 않았습니다.")
+        elif admin.check_password("admin"):   # 이전 버전이 만든 기본 계정이 남아 있는 경우
+            print("[WARN] 관리자 비밀번호가 기본값(admin)입니다. .env 에 ADMIN_PASSWORD 를 설정해 변경하세요.")
+        return
+    if len(password) < 8:
+        print("[WARN] ADMIN_PASSWORD 는 8자 이상이어야 합니다. 관리자 계정을 변경하지 않았습니다.")
+        return
+    if admin is None:
+        admin = User(user_id="admin", email=os.getenv("ADMIN_EMAIL", "admin@localhost"))
+        admin.set_password(password)
         db.session.add(admin)
         db.session.commit()
-        print("[INFO] 기본 관리자 계정(admin/admin) 생성 완료")
+        print("[INFO] 관리자 계정을 생성했습니다.")
+    elif not admin.check_password(password):
+        admin.set_password(password)
+        db.session.commit()
+        print("[INFO] 관리자 비밀번호를 ADMIN_PASSWORD 값으로 변경했습니다.")
+
+
+with app.app_context():
+    db.create_all()
+    ensure_admin()
 
 
 if __name__ == "__main__":

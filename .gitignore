@@ -63,12 +63,13 @@ instance/
 .env
 *.env
 .env.*
+!.env.example
 
 # ==========================
 # OCR 결과물 / 사용자 데이터
 # ==========================
-images/
-results/
+/images/
+/results/
 
 # ==========================
 # Nginx / Gunicorn Runtime
@@ -87,5 +88,4 @@ docker-compose.override.yml
 # ==========================
 # Misc
 # ==========================
-docs/
 uploads/

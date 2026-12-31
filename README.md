@@ -8,6 +8,8 @@
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-64%20passed-brightgreen)
 
+> 개인 프로젝트 · 2025.11 개발, 2026.12 개선 · 웹 서비스 개발, 컨테이너 구성, CI/CD 구축, 도메인·HTTPS 연결
+
 | 영수증 목록 | 인식 결과 |
 |:---:|:---:|
 | <img src="docs/images/screen_list.png" width="420"> | <img src="docs/images/screen_detail_top.png" width="420"> |
@@ -19,7 +21,7 @@
 | 지표 | 개선 전 (v1.0) | 개선 후 |
 |---|:---:|:---:|
 | 총액 인식 | 35% (7/20) | **100%** (20/20) |
-| 품목 인식 (이름·수량·가격 일치) | 2% (2/82) | **95%** (78/82) |
+| 품목 인식 (이름·수량·가격 일치) | 2% (2/84) | **95%** (80/84) |
 | 결제수단 인식 | 25% | **100%** |
 | 처리 성공률 | 80% | **100%** |
 | 업로드 → 결과 화면 | — | 평균 **2.5초** / 최대 3.1초 |
@@ -80,15 +82,7 @@
 
 ## 동작 구조
 
-```mermaid
-flowchart LR
-    A["📷 업로드"] --> B["검증·저장<br/>storage_service"]
-    B --> C["전처리<br/>preprocess_service"]
-    C --> D["OCR<br/>OCR.space API"]
-    D --> E["줄 재구성·파싱<br/>parse_receipt_service"]
-    E --> F["결과 저장<br/>meta / all / result.json"]
-    F --> G["🖥 목록·상세 화면"]
-```
+<img src="docs/images/process_flow.png" width="860">
 
 | 단계 | 하는 일 |
 |---|---|
@@ -145,7 +139,8 @@ v1.0을 직접 테스트해 보니 휴대폰 사진에서는 품목을 거의 �
 
 전체 시간의 **91%는 외부 OCR API 대기 시간**이고, 자체 처리는 평균 0.2초입니다.
 
-> 측정 조건: 로컬 Flask 개발 서버에서 순차 업로드 / 측정 원본 데이터는 `bench_results/`
+> 측정 조건: 로컬 Flask 개발 서버에서 순차 업로드, 1회 측정 / 측정 원본 데이터는 `bench_results/`  
+> OCR.space 결과는 같은 이미지라도 실행마다 조금씩 달라질 수 있습니다.
 
 ## 트러블슈팅
 
@@ -171,7 +166,7 @@ v1.0을 직접 테스트해 보니 휴대폰 사진에서는 품목을 거의 �
 
 - **원인**: OCR 텍스트의 줄 순서를 그대로 썼습니다. 4°만 기울어도 오른쪽 금액이 다음 줄로 밀립니다.
 - **해결**: OCR의 **단어별 좌표**를 받아 같은 높이의 단어끼리 다시 묶었습니다. 이웃 단어의 높이 차이로 남은 기울기도 추정해서 보정합니다.
-- **결과**: 품목 인식률이 2%에서 95%로 올랐습니다.
+- **결과**: 기울어진 사진에서도 품목명과 금액이 같은 줄로 묶입니다. 품목 인식률 2% → 95%는 이 줄 묶기와 전처리·파싱 개선을 모두 합친 결과입니다.
 
 </details>
 
@@ -218,8 +213,12 @@ python main.py              # → http://localhost:5000
 
 ```bash
 docker build -t receipt-ocr .
-docker run --env-file .env -p 8000:8000 receipt-ocr     # → http://localhost:8000
+docker run -d --name ocr_web --env-file .env -p 8000:8000 \
+  -v "$PWD/images:/app/images" -v "$PWD/results:/app/results" -v "$PWD/instance:/app/instance" \
+  receipt-ocr                                               # → http://localhost:8000
 ```
+
+`-v` 볼륨으로 업로드 이미지, 결과, DB를 컨테이너 밖에 저장하기 때문에 컨테이너를 지워도 데이터가 남습니다. 운영 서버에서는 같은 설정이 들어 있는 `docker-compose.yml`로 Docker Hub 이미지를 받아 실행합니다(`docker compose up -d`).
 
 </details>
 
@@ -291,16 +290,23 @@ results/<user>/<id>/result.json        파싱 결과
 
 ## 배포
 
-```mermaid
-flowchart LR
-    A["main 브랜치 push"] --> B["GitHub Actions<br/>Docker 이미지 빌드"]
-    B --> C["Docker Hub"]
-    C --> D["서버에서 SSH로<br/>docker compose pull / up"]
-```
+<img src="docs/images/architecture.png" width="860">
 
-- GitHub Actions(`.github/workflows/cicd.yml`) 또는 Jenkins(`Jenkinsfile`) 중 하나로 배포합니다.
-- 업로드 데이터(`images/`, `results/`)와 DB(`instance/`)는 볼륨으로 유지되어 재배포해도 남습니다.
-- 헬스체크 엔드포인트: `GET /health`
+| 구분 | 내용 |
+|---|---|
+| 서버 | Kakao Cloud 가상 서버, Docker Compose로 `ocr_web` 컨테이너 실행 |
+| 도메인·HTTPS | Cloudflare DNS로 `wldn7601.store`를 서버 IP에 연결하고 HTTPS 적용 |
+| CI/CD | GitHub Actions로 먼저 구축한 뒤 Jenkins로도 같은 파이프라인 구성. 둘 중 하나만 활성화해서 사용 |
+| 이미지 태그 | 빌드마다 `githubAction-YYYYMMDD-커밋7자리` 또는 `jenkins-YYYYMMDD-커밋7자리`와 `latest`를 함께 푸시해서 배포 버전을 구분 |
+| 데이터 유지 | 업로드 이미지(`images/`), 결과(`results/`), DB(`instance/`)를 볼륨으로 분리해서 재배포해도 유지 |
+| 상태 확인 | `GET /health`를 Docker 헬스체크로 20초마다 확인 |
+
+**배포 흐름 (GitHub Actions)**
+1. `main` 브랜치에 push
+2. Docker 이미지 빌드 → 버전 태그와 `latest`로 Docker Hub에 푸시
+3. SSH로 서버에 접속해서 `docker compose pull` → `docker compose up -d` → 이전 이미지 정리
+
+> 현재는 서버 운영을 종료한 상태입니다.
 
 ## 한계와 다음 단계
 

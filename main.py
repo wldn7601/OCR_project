@@ -110,4 +110,7 @@ if __name__ == "__main__":
     # ps aux | grep gunicorn
     # 실행 중인 gunicorn 보기
 
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # 디버그 모드는 브라우저에서 서버 코드를 실행할 수 있는 디버거를 켠다.
+    # 0.0.0.0(외부 접속 허용)과 함께 켜면 위험하므로 기본은 끄고, 필요할 때만 FLASK_DEBUG=1 로 켠다.
+    debug = os.getenv("FLASK_DEBUG") == "1"
+    app.run(host="0.0.0.0", port=5000, debug=debug)

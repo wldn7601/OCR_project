@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpng-dev \
     libtiff-dev \
     libwebp-dev \
+    curl \
     tesseract-ocr \
     tesseract-ocr-kor \
     && rm -rf /var/lib/apt/lists/*

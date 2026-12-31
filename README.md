@@ -266,7 +266,7 @@ OCR_project/
 │   ├── receipt_pipeline.py     # 전처리 → OCR → 파싱
 │   ├── preprocess_service.py   # 이미지 전처리
 │   ├── ocrspace_service.py     # OCR.space 호출
-│   ├── parse_receipt_service.py# 줄 재구성, 금액 파싱, 교차 검증
+│   ├── parse_receipt_service.py  # 줄 재구성, 금액 파싱, 교차 검증
 │   └── storage_service.py      # 업로드 검증, 저장, 조회, 삭제
 ├── templates/  static/         # 화면
 ├── tests/                      # pytest + 픽스처(영수증 20장, OCR 응답)
